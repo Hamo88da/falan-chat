@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>فــᬼ🖤⍣⃟ـلان</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#090909;color:white;
+ font-family:Tahoma;text-align:center;
+}
+header{
+ padding:25px;color:#dfbd68;
+ background:#17130c;border-bottom:1px solid #92712e;
+ font-size:25px;font-weight:bold;
+}
+.box{padding:25px;max-width:450px;margin:auto}
+input{
+ width:100%;padding:15px;margin:10px 0;
+ border:1px solid #a88742;border-radius:12px;
+ background:#1b1b1b;color:white;font-size:16px;
+}
+button{
+ width:100%;padding:15px;margin-top:10px;
+ border:0;border-radius:12px;
+ background:linear-gradient(90deg,#a77c29,#efd58b);
+ color:#171109;font-weight:bold;font-size:17px;
+}
+#chat{display:none}
+#messages{
+ height:55vh;overflow:auto;
+ border:1px solid #725727;border-radius:12px;
+ padding:12px;text-align:right;
+}
+.msg{padding:10px;background:#292319;
+ border-radius:10px;margin:8px 0;overflow-wrap:anywhere}
+.name{color:#e5c36b;font-size:13px}
+</style>
+</head>
+<body>
+<header>فــᬼ🖤⍣⃟ـلان</header>
+
+<div class="box" id="login">
+<h3>دخول غرفة الدردشة</h3>
+<input id="username" placeholder="اسم المستخدم">
+<input id="room" placeholder="رقم الغرفة" value="551133">
+<button onclick="enterRoom()">دخول الغرفة</button>
+</div>
+
+<div class="box" id="chat">
+<h3>غرفة 551133 🖤</h3>
+<div id="messages"></div>
+<input id="message" placeholder="اكتب رسالتك...">
+<button onclick="sendMessage()">إرسال</button>
+</div>
+
+<script>
+let username="";
+
+function enterRoom(){
+ username=document.getElementById("username").value.trim();
+ let room=document.getElementById("room").value.trim();
+
+ if(!username){alert("اكتب اسمك");return}
+ if(room!=="551133"){alert("رقم الغرفة خطأ");return}
+
+ document.getElementById("login").style.display="none";
+ document.getElementById("chat").style.display="block";
+}
+
+function sendMessage(){
+ let input=document.getElementById("message");
+ let value=input.value.trim();
+ if(!value)return;
+
+ let msg=document.createElement("div");
+ msg.className="msg";
+
+ let name=document.createElement("div");
+ name.className="name";
+ name.textContent=username;
+
+ let text=document.createElement("div");
+ text.textContent=value;
+
+ msg.append(name,text);
+ document.getElementById("messages").append(msg);
+ input.value="";
+}
+</script>
+</body>
+</html>
