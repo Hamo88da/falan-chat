@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111016"><title>ROYAL CHAT ULTRA</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111016;color:#f7f0df;font-family:system-ui,Arial;padding:14px}
+.app{max-width:720px;margin:auto;background:linear-gradient(145deg,#292531,#121117);border:1px solid #b99a54;border-radius:24px;padding:18px;min-height:90vh}
+header{text-align:center;border-bottom:1px solid #57482d;padding-bottom:14px}header .crown{font-size:38px}h1{margin:4px;color:#e2c477}small,.muted{color:#b7ad9a}
+.panel{background:#191820;border:1px solid #51452f;border-radius:15px;padding:13px;margin:12px 0}
+input,textarea{width:100%;background:#100f15;color:white;border:1px solid #665637;border-radius:11px;padding:12px;font:inherit;margin:6px 0}
+button{background:linear-gradient(90deg,#e0c47b,#a9823d);color:#17130b;border:0;border-radius:11px;padding:12px 15px;font-weight:700;margin:4px;cursor:pointer}
+button.secondary{background:#302c37;color:#f6e8c8;border:1px solid #665637}
+button:disabled{opacity:.45}
+.row{display:flex;gap:6px;flex-wrap:wrap}.row button{flex:1}
+#messages{height:38vh;min-height:220px;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.msg{background:#302c37;padding:9px 12px;border-radius:12px;max-width:90%;align-self:flex-start;overflow-wrap:anywhere}
+.msg.mine{align-self:flex-end;background:#51432b}.msg small{display:block;font-size:10px;margin-top:4px}
+.hidden{display:none!important}#status{color:#e4c477;white-space:pre-wrap;line-height:1.6}
+</style>
+</head>
+<body>
+<main class="app">
+<header><div class="crown">👑</div><h1>ROYAL CHAT ULTRA</h1><div class="muted">رسائل ومحادثات صوتية ومرئية</div></header>
+<section id="setup" class="panel">
+ <b>ابدأ باسم عرض مستعار</b>
+ <input id="nickname" maxlength="24" placeholder="اسم مستعار (لا تكتب اسمك الكامل)">
+ <div class="row"><button id="createRoom">إنشاء غرفة خاصة</button><button class="secondary" id="joinRoom">دخول برابط دعوة</button></div>
+ <input id="roomInput" placeholder="الصق رابط الدعوة أو رمز الغرفة">
+ <p class="muted">لا تشارك رابط الغرفة إلا مع الأشخاص الذين تريد دعوتهم. لا تضع معلوماتك الشخصية في المحادثة.</p>
+</section>
+<section id="chat" class="hidden">
+ <div class="panel"><div><small>الغرفة</small> <span id="roomLabel"></span></div><button class="secondary" id="copyInvite">نسخ رابط الدعوة</button><div id="status">جارٍ الاتصال...</div></div>
+ <div id="messages" class="panel"></div>
+ <div class="panel">
+  <input id="messageInput" maxlength="1000" placeholder="اكتب رسالة...">
+  <button id="sendMessage">إرسال</button>
+ </div>
+ <div class="panel">
+  <b>رسالة صوتية</b><div class="row"><button id="recordAudio">● بدء التسجيل</button><button class="secondary" id="stopAudio" disabled>إيقاف وإرسال</button></div>
+  <small>سيطلب المتصفح إذن الميكروفون عند التسجيل.</small>
+ </div>
+ <div class="panel">
+  <b>مكالمة مباشرة</b><div class="row"><button id="startCall">📞 بدء مكالمة</button><button class="secondary" id="answerCall">الرد على مكالمة واردة</button><button class="secondary" id="hangup">إنهاء</button></div>
+  <video id="remoteVideo" autoplay playsinline style="width:100%;max-height:220px;background:#09090c;border-radius:12px"></video>
+  <audio id="remoteAudio" autoplay></audio>
+  <small>المكالمة الصوتية/المرئية تستخدم WebRTC. الفيديو متاح عند تشغيل الكاميرا من إذن المتصفح في جهازك.</small>
+ </div>
+ <button class="secondary" id="leave">مغادرة الغرفة</button>
+</section>
+</main>
+<script type="module">
+/*
+  1) أنشئ مشروع Firebase وأضف تطبيق Web.
+  2) الصق إعدادات Firebase مكان firebaseConfig أدناه.
+  3) فعّل Authentication > Anonymous وFirestore Database.
+  4) انشر قواعد firestore.rules المرفقة.
+*/
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-app.js";
+import { getAuth, signInAnonymously } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-auth.js";
+import { getFirestore, collection, doc, addDoc, setDoc, getDoc, onSnapshot, query, orderBy, serverTimestamp, updateDoc } from "https://www.gstatic.com/firebasejs/11.6.0/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "PASTE_API_KEY",
+  authDomain: "PASTE_PROJECT.firebaseapp.com",
+  projectId: "PASTE_PROJECT_ID",
+  storageBucket: "PASTE_PROJECT.appspot.com",
+  messagingSenderId: "PASTE_SENDER_ID",
+  appId: "PASTE_APP_ID"
+};
+
+const $ = id => document.getElementById(id);
+let app, auth, db, user, roomId, nickname, stopMessages, mediaRecorder, audioChunks=[];
+let pc=null, localStream=null, stopCallListener=null;
+
+function setStatus(t){$("status").textContent=t}
+function makeRoomId(){return crypto.randomUUID().replaceAll("-","").slice(0,24)}
+function inviteUrl(id){const u=new URL(location.href);u.hash="room="+id;return u.toString()}
+function configReady(){return !firebaseConfig.apiKey.startsWith("PASTE_") && !firebaseConfig.projectId.startsWith("PASTE_")}
+
+async function init(){
+ if(!configReady()){setStatus("أولاً أضف إعدادات Firebase داخل firebaseConfig في ملف index.html.");return false}
+ try{
+  app=initializeApp(firebaseConfig);auth=getAuth(app);db=getFirestore(app);
+  const cred=await signInAnonymously(auth);user=cred.user;
+  return true;
+ }catch(e){setStatus("تعذر تشغيل Firebase: "+e.message);return false}
+}
+async function enter(id){
+ nickname=$("nickname").value.trim()||"ضيف";
+ if(!await init())return;
+ roomId=id;
+ try{
+  const roomRef=doc(db,"rooms",roomId), snap=await getDoc(roomRef);
+  if(!snap.exists()) await setDoc(roomRef,{createdBy:user.uid,createdAt:serverTimestamp()});
+  await setDoc(doc(db,"rooms",roomId,"members",user.uid),{nickname,joinedAt:serverTimestamp()});
+  $("setup").classList.add("hidden");$("chat").classList.remove("hidden");
+  $("roomLabel").textContent=roomId;
+  history.replaceState(null,"",inviteUrl(roomId));
+  setStatus("متصل بالغرفة. شارك رابط الدعوة مع أصدقائك.");
+  const q=query(collection(db,"rooms",roomId,"messages"),orderBy("createdAt"));
+  stopMessages=onSnapshot(q,s=>{
+   $("messages").innerHTML="";
+   s.forEach(d=>{
+    const m=d.data(), div=document.createElement("div");
+    div.className="msg"+(m.uid===user.uid?" mine":"");
+    if(m.type==="text"){div.textContent=(m.name||"ضيف")+": "+m.text}
+    else if(m.type==="audio"){
+      const title=document.createElement("div");title.textContent=(m.name||"ضيف")+" أرسل رسالة صوتية";
+      const audio=document.createElement("audio");audio.controls=true;audio.src=m.data;
+      div.append(title,audio);
+    }
+    const time=document.createElement("small");time.textContent="رسالة";
+    div.append(time);$("messages").append(div);
+   });
+   $("messages").scrollTop=$("messages").scrollHeight;
+  },e=>setStatus("خطأ في استقبال الرسائل: "+e.message));
+ }catch(e){setStatus("تعذر دخول الغرفة: "+e.message)}
+}
+$("createRoom").onclick=()=>enter(makeRoomId());
+$("joinRoom").onclick=()=>{
+ let v=$("roomInput").value.trim();if(!v){setStatus("الصق رابط الدعوة أو رمز الغرفة.");return}
+ try{if(v.includes("://"))v=new URL(v).hash.replace("#room=","")}
+ catch{}
+ enter(v.replace(/^#room=/,""));
+};
+$("sendMessage").onclick=async()=>{
+ const text=$("messageInput").value.trim();if(!text)return;
+ try{await addDoc(collection(db,"rooms",roomId,"messages"),{uid:user.uid,name:nickname,type:"text",text,createdAt:serverTimestamp()});$("messageInput").value=""}
+ catch(e){setStatus("تعذر إرسال الرسالة: "+e.message)}
+};
+$("messageInput").addEventListener("keydown",e=>{if(e.key==="Enter")$("sendMessage").click()});
+$("copyInvite").onclick=async()=>{try{await navigator.clipboard.writeText(inviteUrl(roomId));setStatus("تم نسخ رابط الدعوة.")}catch{setStatus("انسخ الرابط من شريط عنوان المتصفح: "+inviteUrl(roomId))}};
+$("recordAudio").onclick=async()=>{
+ try{
+  const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+  audioChunks=[];mediaRecorder=new MediaRecorder(stream);
+  mediaRecorder.ondataavailable=e=>{if(e.data.size)audioChunks.push(e.data)};
+  mediaRecorder.onstop=async()=>{
+   const blob=new Blob(audioChunks,{type:mediaRecorder.mimeType||"audio/webm"});
+   if(blob.size>700000){setStatus("التسجيل طويل جداً. جرّب رسالة أقصر.");stream.getTracks().forEach(t=>t.stop());return}
+   const reader=new FileReader();reader.onloadend=async()=>{
+    try{await addDoc(collection(db,"rooms",roomId,"messages"),{uid:user.uid,name:nickname,type:"audio",data:reader.result,createdAt:serverTimestamp()});setStatus("تم إرسال الرسالة الصوتية.")}
+    catch(e){setStatus("تعذر إرسال الصوت: "+e.message)}
+    stream.getTracks().forEach(t=>t.stop());
+   };reader.readAsDataURL(blob);
+  };
+  mediaRecorder.start();$("recordAudio").disabled=true;$("stopAudio").disabled=false;setStatus("يسجل الآن... اضغط إيقاف وإرسال عند الانتهاء.");
+ }catch(e){setStatus("لم يتم منح إذن الميكروفون: "+e.message)}
+};
+$("stopAudio").onclick=()=>{if(mediaRecorder&&mediaRecorder.state!=="inactive")mediaRecorder.stop();$("recordAudio").disabled=false;$("stopAudio").disabled=true};
+
+async function prepareCall(video){
+ localStream=await navigator.mediaDevices.getUserMedia({audio:true,video});
+ pc=new RTCPeerConnection({iceServers:[{urls:"stun:stun.l.google.com:19302"}]});
+ localStream.getTracks().forEach(t=>pc.addTrack(t,localStream));
+ pc.ontrack=e=>{
+  const stream=e.streams[0];
+  if(video){$("remoteVideo").srcObject=stream;$("remoteVideo").classList.remove("hidden")}
+  else $("remoteAudio").srcObject=stream;
+ };
+ const callRef=doc(db,"rooms",roomId,"calls","active");
+ pc.onicecandidate=async e=>{if(e.candidate)await addDoc(collection(callRef,"callerCandidates"),e.candidate.toJSON())};
+ return callRef;
+}
+$("startCall").onclick=async()=>{
+ try{
+  const callRef=await prepareCall(false), offer=await pc.createOffer();await pc.setLocalDescription(offer);
+  await setDoc(callRef,{offer:{type:offer.type,sdp:offer.sdp},from:user.uid,video:false});
+  onSnapshot(callRef,async s=>{const d=s.data();if(d?.answer&&!pc.currentRemoteDescription)await pc.setRemoteDescription(new RTCSessionDescription(d.answer))});
+  onSnapshot(collection(callRef,"calleeCandidates"),s=>s.docChanges().forEach(c=>{if(c.type==="added")pc.addIceCandidate(new RTCIceCandidate(c.doc.data())).catch(()=>{})}));
+  setStatus("تم إنشاء طلب المكالمة. الطرف الآخر يضغط «الرد على مكالمة واردة».");
+ }catch(e){setStatus("تعذرت المكالمة: "+e.message)}
+};
+$("answerCall").onclick=async()=>{
+ try{
+  const callRef=doc(db,"rooms",roomId,"calls","active"), snap=await getDoc(callRef);
+  if(!snap.exists()||!snap.data().offer){setStatus("ماكو مكالمة واردة حالياً.");return}
+  await prepareCall(false);await pc.setRemoteDescription(new RTCSessionDescription(snap.data().offer));
+  const answer=await pc.createAnswer();await pc.setLocalDescription(answer);
+  await updateDoc(callRef,{answer:{type:answer.type,sdp:answer.sdp}});
+  pc.onicecandidate=async e=>{if(e.candidate)await addDoc(collection(callRef,"calleeCandidates"),e.candidate.toJSON())};
+  onSnapshot(collection(callRef,"callerCandidates"),s=>s.docChanges().forEach(c=>{if(c.type==="added")pc.addIceCandidate(new RTCIceCandidate(c.doc.data())).catch(()=>{})}));
+  setStatus("أنت داخل المكالمة.");
+ }catch(e){setStatus("تعذر الرد: "+e.message)}
+};
+$("hangup").onclick=()=>{
+ if(pc){pc.close();pc=null}if(localStream){localStream.getTracks().forEach(t=>t.stop());localStream=null}
+ $("remoteAudio").srcObject=null;$("remoteVideo").srcObject=null;setStatus("انتهت المكالمة من هذا الجهاز.");
+};
+$("leave").onclick=()=>{if(stopMessages)stopMessages();$("chat").classList.add("hidden");$("setup").classList.remove("hidden");history.replaceState(null,"",location.pathname)};
+const hash=new URLSearchParams(location.hash.slice(1));if(hash.get("room"))$("roomInput").value=hash.get("room");
+</script>
+</body></html>
